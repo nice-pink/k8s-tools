@@ -1,0 +1,42 @@
+---
+# Example playbook.yaml — mount as ConfigMap deploy-observer-playbook / playbook.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: deploy-observer-playbook
+  namespace: platform
+data:
+  playbook.yaml: |
+    playbooks:
+      - resource:
+          kind: Deployment
+          namespace: production
+          name: my-api
+        container: api
+        scriptTimeout: 5m
+        script:
+          inline: |
+            #!/bin/bash
+            set -euo pipefail
+            echo "Post-deploy smoke test for ${APP_VERSION:-unknown}"
+            curl -sf "http://my-api.production.svc.cluster.local/healthz"
+
+      - resource:
+          kind: Rollout
+          namespace: production
+          name: my-frontend
+        script:
+          configMapRef:
+            name: deploy-scripts
+            key: frontend-post-deploy.sh
+            namespace: platform
+
+      - resource:
+          kind: StatefulSet
+          namespace: staging
+          name: my-db
+        script:
+          inline: |
+            #!/bin/bash
+            set -euo pipefail
+            echo "DB migration check: ${DB_HOST:-localhost}"

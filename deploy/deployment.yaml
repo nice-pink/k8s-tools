@@ -1,0 +1,83 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: deploy-observer
+  namespace: platform
+  labels:
+    app: deploy-observer
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: deploy-observer
+  template:
+    metadata:
+      labels:
+        app: deploy-observer
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9090"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: deploy-observer
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+      containers:
+        - name: deploy-observer
+          image: ghcr.io/nice-pink/deploy-observer:latest
+          args:
+            - --config=/etc/deploy-observer/config.yaml
+            - --playbook=/etc/deploy-observer/playbook.yaml
+            - --log-level=info
+            - --metrics-addr=:9090
+            - --shutdown-grace=30s
+          ports:
+            - name: metrics
+              containerPort: 9090
+              protocol: TCP
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 9090
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 9090
+            initialDelaySeconds: 3
+            periodSeconds: 5
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/deploy-observer
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      terminationGracePeriodSeconds: 35
+      volumes:
+        - name: config
+          projected:
+            sources:
+              - configMap:
+                  name: deploy-observer-config
+              - configMap:
+                  name: deploy-observer-playbook
+        - name: tmp
+          emptyDir: {}

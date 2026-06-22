@@ -1,0 +1,24 @@
+---
+# Example config.yaml — mount as ConfigMap deploy-observer-config / config.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: deploy-observer-config
+  namespace: platform
+data:
+  config.yaml: |
+    resources:
+      - kind: Deployment
+        namespace: production
+        name: my-api
+        healthTimeout: 10m
+      - kind: Rollout
+        namespace: production
+        name: my-frontend
+        healthTimeout: 20m
+      - kind: StatefulSet
+        namespace: staging
+        name: my-db
+      - kind: DaemonSet
+        namespace: kube-system
+        name: my-agent
