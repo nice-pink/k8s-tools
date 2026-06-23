@@ -9,7 +9,7 @@ import (
 
 	"github.com/nice-pink/slack-app/pkg/send"
 
-	ilog "github.com/nice-pink/deploy-observer/internal/log"
+	ilog "github.com/nice-pink/k8s-tools/internal/log"
 )
 
 // EventType identifies a notification event.

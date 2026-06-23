@@ -16,9 +16,9 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
-	"github.com/nice-pink/deploy-observer/internal/killer"
-	"github.com/nice-pink/deploy-observer/internal/kube"
-	ilog "github.com/nice-pink/deploy-observer/internal/log"
+	"github.com/nice-pink/k8s-tools/internal/killer"
+	"github.com/nice-pink/k8s-tools/internal/kube"
+	ilog "github.com/nice-pink/k8s-tools/internal/log"
 )
 
 const version = "v0"

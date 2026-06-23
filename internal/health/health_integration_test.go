@@ -15,8 +15,8 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/utils/ptr"
 
-	"github.com/nice-pink/deploy-observer/internal/health"
-	"github.com/nice-pink/deploy-observer/internal/testutil"
+	"github.com/nice-pink/k8s-tools/internal/health"
+	"github.com/nice-pink/k8s-tools/internal/testutil"
 )
 
 var tenv *testutil.Env

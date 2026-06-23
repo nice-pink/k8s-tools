@@ -1,4 +1,4 @@
-module github.com/nice-pink/deploy-observer
+module github.com/nice-pink/k8s-tools
 
 go 1.26.0
 

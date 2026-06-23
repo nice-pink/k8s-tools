@@ -3,8 +3,8 @@ package killer_test
 import (
 	"testing"
 
-	"github.com/nice-pink/deploy-observer/internal/iso8601"
-	"github.com/nice-pink/deploy-observer/internal/killer"
+	"github.com/nice-pink/k8s-tools/internal/iso8601"
+	"github.com/nice-pink/k8s-tools/internal/killer"
 )
 
 func ptr(n int) *int { return &n }

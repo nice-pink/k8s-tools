@@ -15,15 +15,15 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/util/workqueue"
 
-	"github.com/nice-pink/deploy-observer/internal/config"
-	"github.com/nice-pink/deploy-observer/internal/detector"
-	"github.com/nice-pink/deploy-observer/internal/env"
-	"github.com/nice-pink/deploy-observer/internal/events"
-	"github.com/nice-pink/deploy-observer/internal/executor"
-	"github.com/nice-pink/deploy-observer/internal/health"
-	ilog "github.com/nice-pink/deploy-observer/internal/log"
-	"github.com/nice-pink/deploy-observer/internal/metrics"
-	"github.com/nice-pink/deploy-observer/internal/notify"
+	"github.com/nice-pink/k8s-tools/internal/config"
+	"github.com/nice-pink/k8s-tools/internal/detector"
+	"github.com/nice-pink/k8s-tools/internal/env"
+	"github.com/nice-pink/k8s-tools/internal/events"
+	"github.com/nice-pink/k8s-tools/internal/executor"
+	"github.com/nice-pink/k8s-tools/internal/health"
+	ilog "github.com/nice-pink/k8s-tools/internal/log"
+	"github.com/nice-pink/k8s-tools/internal/metrics"
+	"github.com/nice-pink/k8s-tools/internal/notify"
 )
 
 // Worker processes a single resource key from the shared work queue.

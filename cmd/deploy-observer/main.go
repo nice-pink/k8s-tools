@@ -21,16 +21,16 @@ import (
 
 	"github.com/nice-pink/slack-app/pkg/send"
 
-	"github.com/nice-pink/deploy-observer/internal/config"
-	"github.com/nice-pink/deploy-observer/internal/detector"
-	"github.com/nice-pink/deploy-observer/internal/env"
-	"github.com/nice-pink/deploy-observer/internal/events"
-	"github.com/nice-pink/deploy-observer/internal/executor"
-	ilog "github.com/nice-pink/deploy-observer/internal/log"
-	"github.com/nice-pink/deploy-observer/internal/metrics"
-	"github.com/nice-pink/deploy-observer/internal/notify"
-	"github.com/nice-pink/deploy-observer/internal/watcher"
-	"github.com/nice-pink/deploy-observer/internal/worker"
+	"github.com/nice-pink/k8s-tools/internal/config"
+	"github.com/nice-pink/k8s-tools/internal/detector"
+	"github.com/nice-pink/k8s-tools/internal/env"
+	"github.com/nice-pink/k8s-tools/internal/events"
+	"github.com/nice-pink/k8s-tools/internal/executor"
+	ilog "github.com/nice-pink/k8s-tools/internal/log"
+	"github.com/nice-pink/k8s-tools/internal/metrics"
+	"github.com/nice-pink/k8s-tools/internal/notify"
+	"github.com/nice-pink/k8s-tools/internal/watcher"
+	"github.com/nice-pink/k8s-tools/internal/worker"
 )
 
 func main() {

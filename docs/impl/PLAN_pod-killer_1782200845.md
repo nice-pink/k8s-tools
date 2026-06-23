@@ -143,7 +143,7 @@ targets:
 // internal/killer/config.go
 package killer
 
-import "github.com/nice-pink/deploy-observer/internal/iso8601"
+import "github.com/nice-pink/k8s-tools/internal/iso8601"
 
 type Runbook struct {
     Targets []Target `yaml:"targets"`

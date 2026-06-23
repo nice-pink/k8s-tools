@@ -5,7 +5,7 @@ import (
 	"text/template"
 	"time"
 
-	"github.com/nice-pink/deploy-observer/internal/config"
+	"github.com/nice-pink/k8s-tools/internal/config"
 )
 
 // ResolvedConfig is the merged, compiled per-(resource,event) configuration.

@@ -12,7 +12,7 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 
-	"github.com/nice-pink/deploy-observer/internal/killer"
+	"github.com/nice-pink/k8s-tools/internal/killer"
 )
 
 func makePods(ns string, names ...string) []corev1.Pod {

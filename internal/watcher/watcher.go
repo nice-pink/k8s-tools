@@ -15,9 +15,9 @@ import (
 	"k8s.io/client-go/tools/cache"
 	"k8s.io/client-go/util/workqueue"
 
-	"github.com/nice-pink/deploy-observer/internal/config"
-	ilog "github.com/nice-pink/deploy-observer/internal/log"
-	"github.com/nice-pink/deploy-observer/internal/metrics"
+	"github.com/nice-pink/k8s-tools/internal/config"
+	ilog "github.com/nice-pink/k8s-tools/internal/log"
+	"github.com/nice-pink/k8s-tools/internal/metrics"
 )
 
 var rolloutGVR = schema.GroupVersionResource{

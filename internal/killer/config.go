@@ -8,7 +8,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/nice-pink/deploy-observer/internal/iso8601"
+	"github.com/nice-pink/k8s-tools/internal/iso8601"
 )
 
 // validKinds is the set of workload kinds the killer supports.

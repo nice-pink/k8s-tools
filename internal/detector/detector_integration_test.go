@@ -16,8 +16,8 @@ import (
 	"k8s.io/client-go/informers"
 	"k8s.io/client-go/tools/cache"
 
-	"github.com/nice-pink/deploy-observer/internal/detector"
-	"github.com/nice-pink/deploy-observer/internal/testutil"
+	"github.com/nice-pink/k8s-tools/internal/detector"
+	"github.com/nice-pink/k8s-tools/internal/testutil"
 )
 
 // tenv is shared across the whole package.

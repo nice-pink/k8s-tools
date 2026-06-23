@@ -15,7 +15,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 
-	"github.com/nice-pink/deploy-observer/internal/config"
+	"github.com/nice-pink/k8s-tools/internal/config"
 )
 
 // Result captures the outcome of a script run.

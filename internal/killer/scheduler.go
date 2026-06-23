@@ -9,7 +9,7 @@ import (
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 
-	ilog "github.com/nice-pink/deploy-observer/internal/log"
+	ilog "github.com/nice-pink/k8s-tools/internal/log"
 )
 
 // RunSchedulers starts one goroutine per target and returns a WaitGroup that

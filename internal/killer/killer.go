@@ -11,7 +11,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 
-	ilog "github.com/nice-pink/deploy-observer/internal/log"
+	ilog "github.com/nice-pink/k8s-tools/internal/log"
 )
 
 // Kill deletes a bounded random subset of eligible pods for the target.

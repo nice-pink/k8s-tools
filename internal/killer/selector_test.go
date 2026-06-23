@@ -5,7 +5,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/nice-pink/deploy-observer/internal/killer"
+	"github.com/nice-pink/k8s-tools/internal/killer"
 )
 
 // TestSelectorString_Nil verifies that a nil LabelSelector is rejected with an

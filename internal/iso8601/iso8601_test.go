@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nice-pink/deploy-observer/internal/iso8601"
+	"github.com/nice-pink/k8s-tools/internal/iso8601"
 )
 
 func TestParse(t *testing.T) {
