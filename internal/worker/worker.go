@@ -23,6 +23,7 @@ import (
 	"github.com/nice-pink/deploy-observer/internal/health"
 	ilog "github.com/nice-pink/deploy-observer/internal/log"
 	"github.com/nice-pink/deploy-observer/internal/metrics"
+	"github.com/nice-pink/deploy-observer/internal/notify"
 )
 
 // Worker processes a single resource key from the shared work queue.
@@ -31,12 +32,15 @@ type Worker struct {
 	resource config.ResourceConfig
 	entry    *config.PlaybookEntry // nil if no playbook for this resource
 
-	queue   workqueue.RateLimitingInterface
-	det     *detector.Detector
-	getObj  func() (interface{}, error)
-	envRes  *env.Resolver
-	exec    *executor.Executor
-	emitter *events.Emitter
+	queue      workqueue.RateLimitingInterface
+	det        *detector.Detector
+	getObj     func() (interface{}, error)
+	envRes     *env.Resolver
+	exec       *executor.Executor
+	emitter    *events.Emitter
+	notifier   *notify.Notifier
+	clusterID  string // from CLUSTER_ID env; surfaced in TemplateData
+	observerID string // from OBSERVER_ID env; surfaced in TemplateData
 }
 
 // New creates a Worker for the given resource.
@@ -49,17 +53,22 @@ func New(
 	envRes *env.Resolver,
 	exec *executor.Executor,
 	emitter *events.Emitter,
+	notifier *notify.Notifier,
+	clusterID, observerID string,
 ) *Worker {
 	return &Worker{
-		key:      resource.Key(),
-		resource: resource,
-		entry:    entry,
-		queue:    queue,
-		det:      det,
-		getObj:   getObj,
-		envRes:   envRes,
-		exec:     exec,
-		emitter:  emitter,
+		key:        resource.Key(),
+		resource:   resource,
+		entry:      entry,
+		queue:      queue,
+		det:        det,
+		getObj:     getObj,
+		envRes:     envRes,
+		exec:       exec,
+		emitter:    emitter,
+		notifier:   notifier,
+		clusterID:  clusterID,
+		observerID: observerID,
 	}
 }
 
@@ -120,6 +129,7 @@ func (w *Worker) process(ctx context.Context) (retry bool, err error) {
 	name := w.resource.Name
 
 	// Retrieve current object from informer cache.
+	// getObj/detect errors do NOT fire Notify (no revision context).
 	obj, err := w.getObj()
 	if err != nil {
 		return false, fmt.Errorf("get object: %w", err)
@@ -188,8 +198,25 @@ func (w *Worker) process(ctx context.Context) (retry bool, err error) {
 			if ro, ok := obj.(runtime.Object); ok {
 				w.emitter.HealthTimeout(ro, kind, ns, name, healthTimeout.String())
 			}
+			w.notifier.Notify(w.key, notify.EventTimeout, notify.TemplateData{
+				Kind: kind, Namespace: ns, Name: name,
+				RevisionID:      revisionID,
+				Event:           string(notify.EventTimeout),
+				DurationSeconds: waitDur.Seconds(),
+				ErrorMessage:    healthErr.Error(),
+				ClusterID:       w.clusterID,
+				ObserverID:      w.observerID,
+			})
 		} else {
 			metrics.HealthWaitDuration.WithLabelValues(kind, ns, name, "error").Observe(waitDur.Seconds())
+			w.notifier.Notify(w.key, notify.EventError, notify.TemplateData{
+				Kind: kind, Namespace: ns, Name: name,
+				RevisionID:   revisionID,
+				Event:        string(notify.EventError),
+				ErrorMessage: healthErr.Error(),
+				ClusterID:    w.clusterID,
+				ObserverID:   w.observerID,
+			})
 		}
 		return false, healthErr
 	}
@@ -218,6 +245,14 @@ func (w *Worker) process(ctx context.Context) (retry bool, err error) {
 		if ro, ok := obj.(runtime.Object); ok {
 			w.emitter.ScriptError(ro, kind, ns, name, "env_resolve_failed", envErr.Error())
 		}
+		w.notifier.Notify(w.key, notify.EventError, notify.TemplateData{
+			Kind: kind, Namespace: ns, Name: name,
+			RevisionID:   revisionID,
+			Event:        string(notify.EventError),
+			ErrorMessage: envErr.Error(),
+			ClusterID:    w.clusterID,
+			ObserverID:   w.observerID,
+		})
 		return false, nil // abort this event; revision already stored as handled
 	}
 	metrics.EnvResolveDuration.WithLabelValues(kind, ns, name, "success").Observe(envDur.Seconds())
@@ -249,6 +284,14 @@ func (w *Worker) process(ctx context.Context) (retry bool, err error) {
 			if ro, ok := obj.(runtime.Object); ok {
 				w.emitter.ScriptError(ro, kind, ns, name, "script_read_failed", re.Error())
 			}
+			w.notifier.Notify(w.key, notify.EventError, notify.TemplateData{
+				Kind: kind, Namespace: ns, Name: name,
+				RevisionID:   revisionID,
+				Event:        string(notify.EventError),
+				ErrorMessage: runErr.Error(),
+				ClusterID:    w.clusterID,
+				ObserverID:   w.observerID,
+			})
 		default:
 			reason := "exec_failed"
 			if _, isTO := runErr.(*executor.TimeoutError); isTO {
@@ -264,6 +307,22 @@ func (w *Worker) process(ctx context.Context) (retry bool, err error) {
 			})
 			if ro, ok := obj.(runtime.Object); ok {
 				w.emitter.ScriptError(ro, kind, ns, name, reason, runErr.Error())
+			}
+			// Shutdown-reason scripts do NOT fire Notify (intentionally silenced).
+			if reason != "shutdown" {
+				var dur float64
+				if te, isTO := runErr.(*executor.TimeoutError); isTO {
+					dur = te.Duration.Seconds()
+				}
+				w.notifier.Notify(w.key, notify.EventError, notify.TemplateData{
+					Kind: kind, Namespace: ns, Name: name,
+					RevisionID:      revisionID,
+					Event:           string(notify.EventError),
+					DurationSeconds: dur,
+					ErrorMessage:    runErr.Error(),
+					ClusterID:       w.clusterID,
+					ObserverID:      w.observerID,
+				})
 			}
 		}
 		return false, nil
@@ -282,6 +341,14 @@ func (w *Worker) process(ctx context.Context) (retry bool, err error) {
 		if ro, ok := obj.(runtime.Object); ok {
 			w.emitter.ScriptSucceeded(ro, kind, ns, name)
 		}
+		w.notifier.Notify(w.key, notify.EventSuccess, notify.TemplateData{
+			Kind: kind, Namespace: ns, Name: name,
+			RevisionID:      revisionID,
+			Event:           string(notify.EventSuccess),
+			DurationSeconds: dur.Seconds(),
+			ClusterID:       w.clusterID,
+			ObserverID:      w.observerID,
+		})
 	} else {
 		metrics.ScriptFailureTotal.WithLabelValues(kind, ns, name).Inc()
 		metrics.ScriptDuration.WithLabelValues(kind, ns, name, "failure").Observe(dur.Seconds())
@@ -293,6 +360,16 @@ func (w *Worker) process(ctx context.Context) (retry bool, err error) {
 		if ro, ok := obj.(runtime.Object); ok {
 			w.emitter.ScriptFailed(ro, kind, ns, name, runResult.ExitCode, runResult.Stderr)
 		}
+		w.notifier.Notify(w.key, notify.EventFailure, notify.TemplateData{
+			Kind: kind, Namespace: ns, Name: name,
+			RevisionID:      revisionID,
+			Event:           string(notify.EventFailure),
+			ExitCode:        runResult.ExitCode,
+			DurationSeconds: dur.Seconds(),
+			StderrTail:      tail(runResult.Stderr, 256),
+			ClusterID:       w.clusterID,
+			ObserverID:      w.observerID,
+		})
 	}
 
 	return false, nil

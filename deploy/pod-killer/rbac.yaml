@@ -1,0 +1,77 @@
+---
+# ServiceAccount for the pod-killer process.
+# One ServiceAccount is shared across all target namespaces because the process
+# itself lives in a single namespace (e.g. "platform"). Per-namespace
+# RoleBindings below grant it the minimum required rights in each target.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: pod-killer
+  namespace: platform   # adjust to your deployment namespace
+---
+# Role (recommended primary fence) — one per target namespace.
+# Repeat this Role + RoleBinding for each namespace you add to runbook targets.
+# This keeps the API server as an additional blast-radius fence: pod-killer can
+# only delete pods in namespaces it has an explicit RoleBinding in.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pod-killer
+  namespace: staging   # target namespace — one copy per namespace
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets"]
+    verbs: ["get"]
+  - apiGroups: ["argoproj.io"]
+    resources: ["rollouts"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["list", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: pod-killer
+  namespace: staging   # must match the Role above
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: pod-killer
+subjects:
+  - kind: ServiceAccount
+    name: pod-killer
+    namespace: platform   # deployment namespace of pod-killer
+---
+# OPTIONAL: ClusterRole + ClusterRoleBinding for targeting many namespaces.
+# WARNING: This grants cluster-wide pod-delete capability — it bypasses the
+# per-namespace API fence. Use only when managing too many namespaces for
+# per-namespace RoleBindings to be practical. Prefer per-namespace Roles above.
+#
+# apiVersion: rbac.authorization.k8s.io/v1
+# kind: ClusterRole
+# metadata:
+#   name: pod-killer
+# rules:
+#   - apiGroups: ["apps"]
+#     resources: ["deployments", "statefulsets"]
+#     verbs: ["get"]
+#   - apiGroups: ["argoproj.io"]
+#     resources: ["rollouts"]
+#     verbs: ["get"]
+#   - apiGroups: [""]
+#     resources: ["pods"]
+#     verbs: ["list", "delete"]
+# ---
+# apiVersion: rbac.authorization.k8s.io/v1
+# kind: ClusterRoleBinding
+# metadata:
+#   name: pod-killer
+# roleRef:
+#   apiGroup: rbac.authorization.k8s.io
+#   kind: ClusterRole
+#   name: pod-killer
+# subjects:
+#   - kind: ServiceAccount
+#     name: pod-killer
+#     namespace: platform

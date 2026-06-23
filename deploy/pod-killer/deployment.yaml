@@ -1,0 +1,68 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pod-killer
+  namespace: platform   # adjust to your deployment namespace
+  labels:
+    app: pod-killer
+spec:
+  # replicas MUST be 1 — no leader election in v0.
+  # Two replicas would double-kill every workload.
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pod-killer
+  template:
+    metadata:
+      labels:
+        app: pod-killer
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9090"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: pod-killer
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+      containers:
+        - name: pod-killer
+          image: ghcr.io/nice-pink/deploy-observer/pod-killer:latest
+          args:
+            - --runbook=/etc/pod-killer/runbook.yaml
+            - --log-level=info
+            - --metrics-addr=:9090
+          ports:
+            - name: healthz
+              containerPort: 9090
+              protocol: TCP
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 9090
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          volumeMounts:
+            - name: runbook
+              mountPath: /etc/pod-killer
+              readOnly: true
+      terminationGracePeriodSeconds: 30
+      volumes:
+        - name: runbook
+          configMap:
+            name: pod-killer-runbook

@@ -19,6 +19,8 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 	"k8s.io/client-go/util/workqueue"
 
+	"github.com/nice-pink/slack-app/pkg/send"
+
 	"github.com/nice-pink/deploy-observer/internal/config"
 	"github.com/nice-pink/deploy-observer/internal/detector"
 	"github.com/nice-pink/deploy-observer/internal/env"
@@ -26,6 +28,7 @@ import (
 	"github.com/nice-pink/deploy-observer/internal/executor"
 	ilog "github.com/nice-pink/deploy-observer/internal/log"
 	"github.com/nice-pink/deploy-observer/internal/metrics"
+	"github.com/nice-pink/deploy-observer/internal/notify"
 	"github.com/nice-pink/deploy-observer/internal/watcher"
 	"github.com/nice-pink/deploy-observer/internal/worker"
 )
@@ -38,6 +41,7 @@ func main() {
 		logLevel      = flag.String("log-level", "info", "debug|info|warn|error")
 		kubeconfig    = flag.String("kubeconfig", "", "Kubeconfig path; empty = in-cluster")
 		shutdownGrace = flag.Duration("shutdown-grace", 30*time.Second, "Drain timeout for in-flight work on SIGTERM")
+		slackTest     = flag.Bool("slack-test", false, "Validate Slack config and send a test message per enabled channel, then exit")
 	)
 	flag.Parse()
 
@@ -60,6 +64,30 @@ func main() {
 		ilog.Fatal("config_validation_error", map[string]any{"error": err.Error()})
 	}
 	pbIndex := config.PlaybookIndex(pb)
+
+	// Build Slack notification configs (fail-fast on template or token errors).
+	notifyConfigs, err := notify.BuildConfigs(cfg.Notifications.Slack, pbIndex, cfg.Resources)
+	if err != nil {
+		ilog.Fatal("config_validation_error", map[string]any{"error": err.Error()})
+	}
+
+	// Construct send.Client only if any notification event is configured.
+	var sendClient *send.Client
+	if len(notifyConfigs) > 0 {
+		sendClient = send.NewClient("") // reads SLACK_TOKEN from env internally
+	}
+
+	// CLUSTER_ID and OBSERVER_ID are optional, surfaced in TemplateData.
+	clusterID := os.Getenv("CLUSTER_ID")
+	observerID := os.Getenv("OBSERVER_ID")
+
+	notifier := notify.New(sendClient, notifyConfigs)
+
+	// --slack-test: validate + send a synthetic message per enabled channel, then exit.
+	if *slackTest {
+		runSlackTest(notifier, notifyConfigs, cfg, clusterID, observerID)
+		return
+	}
 
 	ilog.Info("observer_started", map[string]any{
 		"config_path":    *configPath,
@@ -155,6 +183,9 @@ func main() {
 			envResolver,
 			exec,
 			emitter,
+			notifier,
+			clusterID,
+			observerID,
 		)
 		go func() {
 			wk.Run(rootCtx)
@@ -197,9 +228,78 @@ func main() {
 		ilog.Warn("shutdown_grace_exceeded", map[string]any{"grace": shutdownGrace.String()})
 	}
 
+	// Drain in-flight Slack notifications within the remaining grace budget.
+	// drainCtx may already be expired; either way Shutdown returns promptly.
+	if err := notifier.Shutdown(drainCtx); err != nil {
+		ilog.Warn("slack_shutdown_grace_exceeded", map[string]any{"error": err.Error()})
+	}
+
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer shutdownCancel()
 	_ = metricsSrv.Shutdown(shutdownCtx)
+}
+
+// runSlackTest sends a synthetic test message to each enabled Slack channel,
+// logs the result, and exits.
+func runSlackTest(
+	n *notify.Notifier,
+	notifyConfigs map[string]map[notify.EventType]*notify.ResolvedConfig,
+	cfg *config.Config,
+	clusterID, observerID string,
+) {
+	if len(notifyConfigs) == 0 {
+		ilog.Info("slack_test_no_channels", nil)
+		fmt.Fprintln(os.Stderr, "slack-test: no Slack channels configured")
+		os.Exit(0)
+	}
+
+	// Collect the distinct enabled channels so we send once per channel.
+	seen := map[string]bool{}
+	for key, evMap := range notifyConfigs {
+		for event, rcfg := range evMap {
+			if seen[rcfg.Channel] {
+				continue
+			}
+			seen[rcfg.Channel] = true
+
+			// Parse the resource key for TemplateData fields.
+			kind, ns, name := "Test", "test", key
+			for _, r := range cfg.Resources {
+				if r.Key() == key {
+					kind, ns, name = r.Kind, r.Namespace, r.Name
+					break
+				}
+			}
+
+			data := notify.TemplateData{
+				Kind:         kind,
+				Namespace:    ns,
+				Name:         name,
+				RevisionID:   "test-revision",
+				Event:        string(event),
+				ClusterID:    clusterID,
+				ObserverID:   observerID,
+				ErrorMessage: "slack-test: synthetic message",
+			}
+
+			ilog.Info("slack_test_sending", map[string]any{
+				"channel": rcfg.Channel, "event": string(event),
+			})
+			// Use Notify to exercise the full dispatch path; wait briefly for it.
+			n.Notify(key, event, data)
+		}
+	}
+
+	// Wait for in-flight dispatches.
+	testCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := n.Shutdown(testCtx); err != nil {
+		ilog.Warn("slack_test_drain_timeout", map[string]any{"error": err.Error()})
+		fmt.Fprintln(os.Stderr, "slack-test: drain timed out — some messages may not have been delivered")
+		os.Exit(1)
+	}
+	ilog.Info("slack_test_done", nil)
+	os.Exit(0)
 }
 
 // buildRestConfig resolves a *rest.Config from kubeconfig path or in-cluster.

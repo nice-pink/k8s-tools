@@ -34,6 +34,19 @@ spec:
             - --log-level=info
             - --metrics-addr=:9090
             - --shutdown-grace=30s
+          # Optional Slack token — required when notifications.slack is configured.
+          # Create the Secret: kubectl create secret generic deploy-observer-slack \
+          #   --namespace=platform --from-literal=token=xoxb-...
+          # env:
+          #   - name: SLACK_TOKEN
+          #     valueFrom:
+          #       secretKeyRef:
+          #         name: deploy-observer-slack
+          #         key: token
+          #   - name: CLUSTER_ID        # surfaced in template data as .ClusterID
+          #     value: "my-cluster"
+          #   - name: OBSERVER_ID       # surfaced in template data as .ObserverID
+          #     value: "deploy-observer"
           ports:
             - name: metrics
               containerPort: 9090

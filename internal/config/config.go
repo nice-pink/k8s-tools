@@ -4,10 +4,20 @@ package config
 import (
 	"fmt"
 	"os"
+	"strings"
+	"text/template"
 	"time"
 
 	"gopkg.in/yaml.v3"
 )
+
+// slackTemplateFuncMap is the same allow-listed FuncMap used by notify.parseTemplate.
+// Duplicated here so config can validate templates without importing notify (cycle).
+var slackTemplateFuncMap = template.FuncMap{
+	"upper":     strings.ToUpper,
+	"lower":     strings.ToLower,
+	"trimSpace": strings.TrimSpace,
+}
 
 // Duration wraps time.Duration with string YAML support ("10m", "1h30m").
 type Duration time.Duration
@@ -25,11 +35,45 @@ func (d *Duration) UnmarshalYAML(value *yaml.Node) error {
 // D returns the underlying time.Duration.
 func (d Duration) D() time.Duration { return time.Duration(d) }
 
+// ---- Notification config structs ----
+
+// NotificationsConfig is the top-level notifications block in config.yaml.
+type NotificationsConfig struct {
+	Slack SlackConfig `yaml:"slack"`
+}
+
+// SlackConfig carries global Slack notification defaults.
+type SlackConfig struct {
+	Channel     string                      `yaml:"channel"`
+	MinInterval Duration                    `yaml:"minInterval,omitempty"`
+	Events      map[string]SlackEventConfig `yaml:"events"` // keys: success|failure|error|timeout
+}
+
+// SlackEventConfig holds the template string for a single event type.
+type SlackEventConfig struct {
+	Template string `yaml:"template"`
+}
+
+// PlaybookSlackOverride carries per-resource Slack overrides in playbook.yaml.
+type PlaybookSlackOverride struct {
+	Channel string                      `yaml:"channel,omitempty"`
+	Events  map[string]SlackEventConfig `yaml:"events,omitempty"`
+}
+
+// validSlackEventKeys is the set of supported notification event names.
+var validSlackEventKeys = map[string]bool{
+	"success": true,
+	"failure": true,
+	"error":   true,
+	"timeout": true,
+}
+
 // ---- config.yaml ----
 
 // Config holds all observed resources.
 type Config struct {
-	Resources []ResourceConfig `yaml:"resources"`
+	Resources     []ResourceConfig    `yaml:"resources"`
+	Notifications NotificationsConfig `yaml:"notifications"`
 }
 
 // ResourceConfig describes a single watched workload.
@@ -66,7 +110,15 @@ func LoadConfig(path string) (*Config, error) {
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
 		return nil, fmt.Errorf("parse config: %w", err)
 	}
-	return &cfg, validateConfig(&cfg)
+	if err := validateConfig(&cfg); err != nil {
+		return nil, err
+	}
+	// Validate global Slack event keys and template syntax (no token check yet —
+	// that requires the merged resource+playbook picture, done in LoadPlaybook).
+	if err := validateSlackConfigSyntax(&cfg.Notifications.Slack); err != nil {
+		return nil, err
+	}
+	return &cfg, nil
 }
 
 func validateConfig(cfg *Config) error {
@@ -100,6 +152,101 @@ func validateConfig(cfg *Config) error {
 	return nil
 }
 
+// validateSlackConfigSyntax checks event key names and template syntax in the
+// global Slack config block.  Called from LoadConfig (before playbook is
+// available).  Does NOT check the SLACK_TOKEN env var.
+func validateSlackConfigSyntax(sc *SlackConfig) error {
+	if sc == nil {
+		return nil
+	}
+	for k, ev := range sc.Events {
+		if !validSlackEventKeys[k] {
+			return fmt.Errorf("slack: unknown event key %q (must be success|failure|error|timeout)", k)
+		}
+		if ev.Template != "" {
+			if _, err := template.New("validate").Funcs(slackTemplateFuncMap).Parse(ev.Template); err != nil {
+				return fmt.Errorf("slack_template_parse_error: event=%s error=%w", k, err)
+			}
+		}
+	}
+	return nil
+}
+
+// validateSlackConfig performs the full fail-fast startup validation of the
+// Slack config block and all per-resource playbook overrides.
+//
+// It checks:
+//   - Unknown event keys in overrides → error.
+//   - Non-empty override template strings must parse cleanly → error.
+//   - If any event is enabled (channel+template non-empty after merge) and
+//     SLACK_TOKEN env is empty → error.
+//
+// Template re-parsing is intentionally lightweight here (startup only).
+// notify.BuildConfigs will re-parse and store the compiled templates.
+func validateSlackConfig(sc *SlackConfig, overrides []*PlaybookSlackOverride) error {
+	// Syntax-only check of the global block (may already have been run from
+	// LoadConfig, but it is idempotent and cheap).
+	if err := validateSlackConfigSyntax(sc); err != nil {
+		return err
+	}
+	if sc == nil {
+		return nil
+	}
+
+	// Validate per-resource override keys and template syntax.
+	for _, ov := range overrides {
+		if ov == nil {
+			continue
+		}
+		for k, ev := range ov.Events {
+			if !validSlackEventKeys[k] {
+				return fmt.Errorf("slack: unknown event key %q in override (must be success|failure|error|timeout)", k)
+			}
+			if ev.Template != "" {
+				if _, err := template.New("validate").Funcs(slackTemplateFuncMap).Parse(ev.Template); err != nil {
+					return fmt.Errorf("slack_template_parse_error: event=%s error=%w", k, err)
+				}
+			}
+		}
+	}
+
+	// Token check: if any event is enabled (channel+template after merge) and
+	// SLACK_TOKEN is missing, fail fast.
+	anyEnabled := false
+	globalCh := sc.Channel
+	for _, ev := range sc.Events {
+		if globalCh != "" && ev.Template != "" {
+			anyEnabled = true
+			break
+		}
+	}
+	if !anyEnabled {
+		for _, ov := range overrides {
+			if ov == nil {
+				continue
+			}
+			ch := globalCh
+			if ov.Channel != "" {
+				ch = ov.Channel
+			}
+			for _, ev := range ov.Events {
+				if ch != "" && ev.Template != "" {
+					anyEnabled = true
+					break
+				}
+			}
+			if anyEnabled {
+				break
+			}
+		}
+	}
+	if anyEnabled && os.Getenv("SLACK_TOKEN") == "" {
+		return fmt.Errorf("slack_token_missing: SLACK_TOKEN env var is required when Slack notifications are enabled")
+	}
+
+	return nil
+}
+
 // ---- playbook.yaml ----
 
 // Playbook maps resources to scripts.
@@ -109,10 +256,11 @@ type Playbook struct {
 
 // PlaybookEntry pairs a resource with a script specification.
 type PlaybookEntry struct {
-	Resource      ResourceRef `yaml:"resource"`
-	Container     string      `yaml:"container,omitempty"`
-	ScriptTimeout Duration    `yaml:"scriptTimeout,omitempty"`
-	Script        ScriptSpec  `yaml:"script"`
+	Resource      ResourceRef            `yaml:"resource"`
+	Container     string                 `yaml:"container,omitempty"`
+	ScriptTimeout Duration               `yaml:"scriptTimeout,omitempty"`
+	Script        ScriptSpec             `yaml:"script"`
+	Slack         *PlaybookSlackOverride `yaml:"slack,omitempty"`
 }
 
 // ResourceRef identifies a watched workload.
@@ -192,6 +340,15 @@ func LoadPlaybook(path string, cfg *Config) (*Playbook, error) {
 			e.Script.ConfigMapRef.Namespace = e.Resource.Namespace
 		}
 	}
+	// Validate Slack overrides in playbook entries.
+	overrides := make([]*PlaybookSlackOverride, 0, len(pb.Playbooks))
+	for i := range pb.Playbooks {
+		overrides = append(overrides, pb.Playbooks[i].Slack)
+	}
+	if err := validateSlackConfig(&cfg.Notifications.Slack, overrides); err != nil {
+		return nil, err
+	}
+
 	return &pb, nil
 }
 

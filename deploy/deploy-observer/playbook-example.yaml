@@ -40,3 +40,11 @@ data:
             #!/bin/bash
             set -euo pipefail
             echo "DB migration check: ${DB_HOST:-localhost}"
+        # Optional per-resource Slack override — any field overrides the global default.
+        # slack:
+        #   channel: "C09876ZYXWV"      # override default channel for this resource
+        #   events:
+        #     success:
+        #       template: ":white_check_mark: *my-db* migrated — rev `{{ .RevisionID }}`"
+        #     failure:
+        #       template: ""             # explicit "" disables failure for this resource

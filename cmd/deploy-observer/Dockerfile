@@ -1,4 +1,4 @@
-FROM golang:1.22-alpine AS builder
+FROM cgr.dev/chainguard/go:latest AS builder
 
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -9,15 +9,14 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" \
     -o /out/deploy-observer ./cmd/deploy-observer
 
 # ----
+# wolfi-base (not static/distroless) because deploy-observer executes playbook
+# scripts under bash — see internal/executor/executor.go.
 
-FROM alpine:3.19
+FROM cgr.dev/chainguard/wolfi-base:latest
 
-# bash is required for script execution (distroless does not include bash).
-RUN apk add --no-cache bash ca-certificates && \
-    addgroup -g 1000 observer && \
-    adduser -D -u 1000 -G observer observer
+RUN apk add --no-cache bash ca-certificates
 
-USER 1000:1000
+USER 65532:65532
 
 COPY --from=builder /out/deploy-observer /usr/local/bin/deploy-observer
 

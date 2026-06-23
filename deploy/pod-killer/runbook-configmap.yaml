@@ -1,0 +1,36 @@
+---
+# Example runbook delivered as a ConfigMap.
+# IMPORTANT: Restrict write access to this ConfigMap to operators who are
+# authorized to approve chaos experiments. Anyone who can write this ConfigMap
+# can set minHealthy:0 / killPods:-1 on any allowed namespace.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pod-killer-runbook
+  namespace: platform   # adjust to your deployment namespace
+data:
+  runbook.yaml: |
+    targets:
+      - kind: Deployment
+        name: frontend
+        namespace: staging
+        killPods: 1
+        minHealthy: 2
+        interval: PT10M       # ISO 8601; Go-style "10m" is NOT accepted
+        jitter: PT2M          # must be < interval
+        probability: 100      # 0..100 %
+      - kind: StatefulSet
+        name: redis
+        namespace: staging
+        killPods: -1          # kill all eligible pods (bounded by minHealthy)
+        minHealthy: 1
+        interval: P1D
+        jitter: PT15M
+        probability: 50
+      - kind: Rollout
+        name: canary-worker
+        namespace: staging
+        killPods: 1
+        interval: PT30M
+        jitter: PT5M
+        probability: 75
